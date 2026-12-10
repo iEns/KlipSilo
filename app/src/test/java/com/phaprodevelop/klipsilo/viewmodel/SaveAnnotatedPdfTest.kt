@@ -89,6 +89,8 @@ class SaveAnnotatedPdfTest {
         runTest(mainDispatcherRule.dispatcher) {
             val file = writeBlankPdf("annotate-name.pdf")
             val entry = pdfEntry(file, id = 53L)
+            // The startup orphan sweep must see this PDF as referenced.
+            repository.insertEntry(entry)
 
             viewModel.saveAnnotatedPdf(
                 entry,
@@ -98,7 +100,7 @@ class SaveAnnotatedPdfTest {
             mainDispatcherRule.scheduler.advanceUntilIdle()
 
             assertTrue(viewModel.navigateBack.value)
-            val saved = dao.getAllOnce().single()
+            val saved = dao.getAllOnce().filter { it.previewText == "Report - annotated" }.single()
             assertEquals("Report - annotated", saved.previewText)
         }
 

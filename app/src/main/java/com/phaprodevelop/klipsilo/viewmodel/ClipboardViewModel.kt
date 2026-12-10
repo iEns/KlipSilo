@@ -182,14 +182,12 @@ class ClipboardViewModel(
         }
         viewModelScope.launch {
             // Remove PDFs left behind when the process died during the undo
-            // timeout. Wait for legacy renames first so the sweep's path
-            // snapshot cannot race a file move. Pending undo paths are passed
-            // so a sweep started while the snackbar is open can never delete a
-            // restorable file.
+            // timeout. Wait for legacy renames first so the sweep cannot race a
+            // file move. Pending undo paths are read live so a sweep started
+            // while the snackbar is open can never delete a restorable file.
             legacyNameMigration.join()
-            val undoPaths = pendingDeletes.values.mapNotNull { it.filePath }
             withContext(ioDispatcher) {
-                repository.sweepOrphanPdfs(undoPaths)
+                repository.sweepOrphanPdfs { pendingDeletes.values.mapNotNull { it.filePath } }
             }
         }
         viewModelScope.launch {

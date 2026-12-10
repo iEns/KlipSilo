@@ -49,6 +49,8 @@ class ClipboardViewModelOrphanPdfSweepTest {
                 it.parentFile?.mkdirs()
                 it.writeBytes(byteArrayOf(1, 2, 3))
             }
+        val old = System.currentTimeMillis() - ClipboardRepository.ORPHAN_PDF_SWEEP_MIN_AGE_MS - 60_000L
+        assertTrue(orphan.setLastModified(old))
         val ioDispatcher = StandardTestDispatcher(mainDispatcherRule.scheduler)
 
         // Act

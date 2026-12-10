@@ -169,6 +169,9 @@ class ClipboardRepository(
         const val MAX_IMAGE_DECODE_PX = 4096
         const val INLINE_TEXT_MAX_BYTES = 256 * 1024
 
+        // Give in-flight saves (share/download/restore) time to insert their row.
+        const val ORPHAN_PDF_SWEEP_MIN_AGE_MS = 10 * 60 * 1000L
+
         private const val TITLE_RECOMPUTE_PREFS = "data_migration_prefs"
         private const val KEY_TEXT_TITLE_RECOMPUTE_DONE = "text_titles_recomputed"
 
@@ -819,21 +822,20 @@ class ClipboardRepository(
      * Runs at app start so those orphans do not accumulate.
      *
      * Files still inside an open undo window are not in the table any more, so
-     * callers pass their paths in [extraReferencedPaths]; a referenced path is
-     * never deleted, even if the row was already lazily deleted.
+     * callers pass their paths via [extraReferencedPaths]; it is read again at
+     * call time so a path added after the sweep started is still protected.
      *
-     * Only regular files directly inside `pdfs` are candidates; `images` and
-     * `files` are deliberately out of scope. Safe when the directory is missing
-     * or empty, and a failure on one file does not stop the rest. Returns the
-     * number of files deleted. Call this from a background dispatcher.
+     * A file modified within [ORPHAN_PDF_SWEEP_MIN_AGE_MS] is treated as an
+     * in-flight save and skipped. Only regular files directly inside `pdfs` are
+     * candidates; `images` and `files` are deliberately out of scope. Safe when
+     * the directory is missing or empty, and a failure on one file does not stop
+     * the rest. Returns the number of files deleted. Call this from a background
+     * dispatcher.
      */
-    suspend fun sweepOrphanPdfs(extraReferencedPaths: Collection<String> = emptyList()): Int {
+    suspend fun sweepOrphanPdfs(extraReferencedPaths: () -> Collection<String> = { emptyList() }): Int {
         val referenced =
             try {
-                (
-                    dao.getAllOnce().mapNotNull { it.filePath } +
-                        extraReferencedPaths.filter { it.isNotBlank() }
-                ).map { File(it).canonicalPath }.toSet()
+                currentReferencedPaths(extraReferencedPaths)
             } catch (_: Exception) {
                 // Without a trustworthy reference set, leave every file alone.
                 return 0
@@ -848,14 +850,31 @@ class ClipboardRepository(
         var deleted = 0
         candidates.forEach { file ->
             try {
-                if (file.isFile && file.canonicalPath !in referenced && file.delete()) {
-                    deleted++
-                }
+                if (!file.isFile || !isPastOrphanSweepGracePeriod(file)) return@forEach
+                val path = file.canonicalPath
+                if (path in referenced) return@forEach
+                // Re-check references and age right before deleting: a save may
+                // have inserted its row or written the file since the scan.
+                if (!isPastOrphanSweepGracePeriod(file)) return@forEach
+                if (path in currentReferencedPaths(extraReferencedPaths)) return@forEach
+                if (file.delete()) deleted++
             } catch (_: Exception) {
                 // Keep sweeping the other files.
             }
         }
         return deleted
+    }
+
+    private suspend fun currentReferencedPaths(extraReferencedPaths: () -> Collection<String>): Set<String> =
+        (
+            dao.getAllOnce().mapNotNull { it.filePath } +
+                extraReferencedPaths().filter { it.isNotBlank() }
+        ).map { File(it).canonicalPath }.toSet()
+
+    private fun isPastOrphanSweepGracePeriod(file: File): Boolean {
+        val lastModified = file.lastModified()
+        if (lastModified <= 0L) return false
+        return System.currentTimeMillis() - lastModified >= ORPHAN_PDF_SWEEP_MIN_AGE_MS
     }
 
     suspend fun insertEntry(entry: ClipboardEntry) {
