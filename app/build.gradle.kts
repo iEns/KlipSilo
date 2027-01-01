@@ -15,8 +15,8 @@ android {
         applicationId = "com.phaprodevelop.klipsilo"
         minSdk = 26
         targetSdk = 36
-        versionCode = 13100
-        versionName = "1.3.1"
+        versionCode = 13200
+        versionName = "1.3.2"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -54,7 +54,7 @@ android {
         }
         // Side-by-side with the Play app. applicationIdSuffix keeps providers,
         // FileProvider and the share target on ${applicationId}. Release stays
-        // com.phaprodevelop.klipsilo / 1.3.1 (versionCode 13100).
+        // com.phaprodevelop.klipsilo / 1.3.2 (versionCode 13200).
         create("beta") {
             initWith(getByName("release"))
             applicationIdSuffix = ".beta"
@@ -140,9 +140,10 @@ androidComponents {
             output.versionCode.set(code)
         }
     }
-    // Debug builds get the base version plus the git short hash, e.g.
-    // 1.2.0-beta.1-debug+abc1234. A tree without .git (git archive / deploy) keeps
-    // the plain base name.
+    // Debug builds share the release versionName (defaultConfig.versionName) so
+    // the debug version never goes stale, plus the git short hash, e.g.
+    // 1.3.2-debug+abc1234. A tree without .git (git archive / deploy) keeps the
+    // plain base name.
     onVariants(selector().withBuildType("debug")) { variant ->
         val hash =
             providers.exec {
@@ -150,9 +151,10 @@ androidComponents {
                 workingDir(rootProject.layout.projectDirectory)
                 isIgnoreExitValue = true
             }.standardOutput.asText.map { it.trim() }
+        val baseVersionName = providers.provider { requireNotNull(android.defaultConfig.versionName) }
         variant.outputs.forEach { output ->
             output.versionName.set(
-                betaVersionNameProvider
+                baseVersionName
                     .zip(hash) { base, shortHash ->
                         if (shortHash.isBlank()) base else "$base-debug+$shortHash"
                     },
