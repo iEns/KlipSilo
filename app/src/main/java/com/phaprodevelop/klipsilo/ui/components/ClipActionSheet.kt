@@ -625,33 +625,85 @@ internal fun fileConvertToPdfAction(
         else -> null
     }
 
-/** The shared Text/Markdown conversion rows; the kind toggle is appended by the caller. */
-private fun textConversionRows(
+/** One conversion row for [action] with the icon, label and click handler it shows. */
+private fun conversionRow(
+    action: ClipSheetAction,
     entry: ClipboardEntry,
     viewModel: ClipboardViewModel,
     context: android.content.Context,
-): List<SheetItem> =
-    listOf(
-        SheetItem(
-            action = ClipSheetAction.TEXT_TO_PDF,
-            icon = Icons.Filled.PictureAsPdf,
-            label = context.getString(R.string.text_to_pdf),
-        ) {
-            // #126: read the Settings font when the action runs, so a
-            // change made in Settings is picked up without a restart.
-            viewModel.convertTextToPdf(
-                entry.textContent.orEmpty(),
-                entry,
-                pdfFont = PdfSettingsStore.load(context).pdfFont,
-            )
-        },
-    )
+): SheetItem? =
+    when (action) {
+        ClipSheetAction.TEXT_TO_PDF ->
+            SheetItem(
+                action = action,
+                icon = Icons.Filled.PictureAsPdf,
+                label = context.getString(R.string.text_to_pdf),
+            ) {
+                // #126: read the Settings font when the action runs, so a
+                // change made in Settings is picked up without a restart.
+                viewModel.convertTextToPdf(
+                    entry.textContent.orEmpty(),
+                    entry,
+                    pdfFont = PdfSettingsStore.load(context).pdfFont,
+                )
+            }
+        ClipSheetAction.MAKE_MARKDOWN ->
+            SheetItem(
+                action = action,
+                icon = Icons.Filled.Transform,
+                label = context.getString(R.string.make_markdown),
+            ) {
+                viewModel.setTextClipKind(entry, ContentType.MARKDOWN)
+            }
+        ClipSheetAction.MAKE_PLAIN_TEXT ->
+            SheetItem(
+                action = action,
+                icon = Icons.Filled.Transform,
+                label = context.getString(R.string.make_plain_text),
+            ) {
+                viewModel.setTextClipKind(entry, ContentType.TEXT)
+            }
+        ClipSheetAction.IMAGE_TO_PDF ->
+            SheetItem(
+                action = action,
+                icon = Icons.Filled.PictureAsPdf,
+                label = context.getString(R.string.image_to_pdf),
+            ) {
+                viewModel.convertImageToPdf(entry)
+            }
+        ClipSheetAction.PDF_TO_IMAGE ->
+            SheetItem(
+                action = action,
+                icon = Icons.Filled.Image,
+                label = context.getString(R.string.pdf_to_image),
+            ) {
+                // #175: multi-page PDFs ask for confirmation first.
+                viewModel.requestPdfToImages(entry)
+            }
+        ClipSheetAction.PDF_TO_TEXT ->
+            SheetItem(
+                action = action,
+                icon = Icons.Filled.TextFields,
+                label = context.getString(R.string.pdf_to_text),
+            ) {
+                viewModel.convertPdfToText(entry)
+            }
+        ClipSheetAction.FILE_TO_TEXT ->
+            SheetItem(
+                action = action,
+                icon = Icons.Filled.TextFields,
+                label = context.getString(R.string.file_to_text),
+            ) {
+                viewModel.convertFileToText(entry)
+            }
+        else -> null
+    }
 
 /**
- * The convert action ids [conversionRows] shows for a clip type. Kept separate
- * so JVM tests can assert the conversion surface (for example that PDF has no
- * PDF → HTML row, #127) without a Compose harness. Keep in sync with
- * [conversionRows].
+ * The convert action ids shown for a clip type — the single source of truth for
+ * the Convert & Edit surface. [conversionRows] builds the real rows from this
+ * list, and JVM tests can assert the surface (for example that PDF has no
+ * PDF → HTML row, #127) without a Compose harness.
  */
 internal fun conversionActionsFor(type: ContentType): List<ClipSheetAction> =
     when (type) {
@@ -668,62 +720,6 @@ private fun conversionRows(
     viewModel: ClipboardViewModel,
     context: android.content.Context,
 ): List<SheetItem> =
-    when (entry.contentType) {
-        ContentType.TEXT ->
-            textConversionRows(entry, viewModel, context) +
-                SheetItem(
-                    action = ClipSheetAction.MAKE_MARKDOWN,
-                    icon = Icons.Filled.Transform,
-                    label = context.getString(R.string.make_markdown),
-                ) {
-                    viewModel.setTextClipKind(entry, ContentType.MARKDOWN)
-                }
-        ContentType.MARKDOWN ->
-            textConversionRows(entry, viewModel, context) +
-                SheetItem(
-                    action = ClipSheetAction.MAKE_PLAIN_TEXT,
-                    icon = Icons.Filled.Transform,
-                    label = context.getString(R.string.make_plain_text),
-                ) {
-                    viewModel.setTextClipKind(entry, ContentType.TEXT)
-                }
-        ContentType.IMAGE ->
-            listOf(
-                SheetItem(
-                    action = ClipSheetAction.IMAGE_TO_PDF,
-                    icon = Icons.Filled.PictureAsPdf,
-                    label = context.getString(R.string.image_to_pdf),
-                ) {
-                    viewModel.convertImageToPdf(entry)
-                },
-            )
-        ContentType.PDF ->
-            listOf(
-                SheetItem(
-                    action = ClipSheetAction.PDF_TO_IMAGE,
-                    icon = Icons.Filled.Image,
-                    label = context.getString(R.string.pdf_to_image),
-                ) {
-                    // #175: multi-page PDFs ask for confirmation first.
-                    viewModel.requestPdfToImages(entry)
-                },
-                SheetItem(
-                    action = ClipSheetAction.PDF_TO_TEXT,
-                    icon = Icons.Filled.TextFields,
-                    label = context.getString(R.string.pdf_to_text),
-                ) {
-                    viewModel.convertPdfToText(entry)
-                },
-            )
-        ContentType.FILE ->
-            listOf(
-                SheetItem(
-                    action = ClipSheetAction.FILE_TO_TEXT,
-                    icon = Icons.Filled.TextFields,
-                    label = context.getString(R.string.file_to_text),
-                ) {
-                    viewModel.convertFileToText(entry)
-                },
-            )
-        else -> emptyList()
+    conversionActionsFor(entry.contentType).mapNotNull { action ->
+        conversionRow(action, entry, viewModel, context)
     }

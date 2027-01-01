@@ -12,13 +12,21 @@ import org.junit.Test
 /**
  * #127 retired PDF → HTML: a PDF clip's Convert & Edit surface has only the
  * two PDF rows, and HTML clips are File clips with HTML → PDF still offered.
+ *
+ * [conversionActionsFor] is the shared list the real conversion rows are built
+ * from, so these assertions cover the action surface the sheet shows.
  */
 class PdfHtmlConversionActionsTest {
     @Test
     fun pdfConversionSurface_hasNoPdfToHtmlRow() {
+        val pdfActions = conversionActionsFor(ContentType.PDF)
         assertEquals(
             listOf(ClipSheetAction.PDF_TO_IMAGE, ClipSheetAction.PDF_TO_TEXT),
-            conversionActionsFor(ContentType.PDF),
+            pdfActions,
+        )
+        assertTrue(
+            "every shared conversion action belongs to the Convert section",
+            pdfActions.all { it.section == SheetSection.CONVERT },
         )
         assertTrue(
             "PDF → HTML was retired in #127",
